@@ -1,5 +1,5 @@
 /*
- * Copyright 2019-2020 NXP
+ * Copyright 2020 NXP
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -14,7 +14,7 @@
  * limitations under the License.
  */
 
-package com.nxp.sems.channel;
+package com.nxp.ls.channel;
 
 import android.content.Context;
 import android.se.omapi.*;
@@ -25,7 +25,7 @@ import java.util.TimerTask;
 import java.util.concurrent.TimeoutException;
 import android.se.omapi.SEService.OnConnectedListener;
 import android.util.Log;
-import com.nxp.sems.SemsException;
+import com.nxp.ls.SemsException;
 import android.os.Bundle;
 import java.util.NoSuchElementException;
 
@@ -33,6 +33,7 @@ public class SemsOmapiApduChannel implements ISemsApduChannel {
   public static final String TAG = "SEMS-SemsApduChannel";
   private final long SERVICE_CONNECTION_TIME_OUT = 3000;
   private Object serviceMutex = new Object();
+  private boolean mFlagServiceMutex = false;
   private Timer connectionTimer;
   private ServiceConnectionTimerTask mTimerTask =
       new ServiceConnectionTimerTask();
@@ -44,7 +45,6 @@ public class SemsOmapiApduChannel implements ISemsApduChannel {
   private static Context sContext;
   private static byte meSEIdx;
   private static SemsOmapiApduChannel sOmapiChannel = null;
-  private BindToSEService bindService = null;
 
   /**
    * Returns SemsOmapiApduChannel singleton object
@@ -93,6 +93,7 @@ public class SemsOmapiApduChannel implements ISemsApduChannel {
       Log.d(TAG, " OnConnectedListener successfully onConnected");
       synchronized (serviceMutex) {
         mbIsConnected = true;
+        mFlagServiceMutex = true;
         serviceMutex.notify();
       }
     }
@@ -106,27 +107,25 @@ public class SemsOmapiApduChannel implements ISemsApduChannel {
   }
 
   private void bindSEService() {
-    connectionTimer = new Timer();
-    connectionTimer.schedule(mTimerTask, SERVICE_CONNECTION_TIME_OUT);
-    bindService = new BindToSEService();
+    BindToSEService bindService = new BindToSEService();
     bindService.start();
   }
 
   private void getSession() throws SemsException {
 
     waitForConnection();
-    while (seService == null &&
-           (bindService != null && bindService.isAlive())) {
-      try {
-        Log.d(TAG, "Retry on SeService connection failure");
-        new Thread().sleep(SERVICE_CONNECTION_TIME_OUT/6);
-      } catch (Exception e) {
-        Log.d(TAG, "getSession Thread interruption exception received");
+    if(seService == null){
+      Log.d(TAG, "SeService connection failed shall retry");
+      try{
+        new Thread().sleep(500);
+      } catch(Exception e) {
+        Log.d(TAG, "Thread interruption exception received");
       }
-    }
-    if (seService == null) {
-      Log.d(TAG, "Unable to establish connection - exiting");
-      return;
+      synchronized (serviceMutex) {
+        mbIsConnected =  false;
+      }
+      bindSEService();
+      waitForConnection();
     }
     Reader[] readers = seService.getReaders();
     if (readers.length > meSEIdx) {
@@ -206,18 +205,24 @@ public class SemsOmapiApduChannel implements ISemsApduChannel {
   class ServiceConnectionTimerTask extends TimerTask {
     @Override
     public void run() {
-      synchronized (serviceMutex) { serviceMutex.notifyAll(); }
+      synchronized (serviceMutex) {
+        mFlagServiceMutex = true;
+        serviceMutex.notifyAll();
+      }
     }
   }
 
   private void waitForConnection() throws SemsException {
     synchronized (serviceMutex) {
       if (!mbIsConnected) {
-        try {
-          serviceMutex.wait();
-        } catch (InterruptedException e) {
-          throw new SemsException("Connection to eSE interrupted");
+        while (!mFlagServiceMutex) {
+          try {
+            serviceMutex.wait();
+          } catch (InterruptedException e) {
+            Log.e(TAG, "Connection to eSE interrupted");
+          }
         }
+        mFlagServiceMutex = false;
       }
       if (!mbIsConnected) {
         throw new SemsException("Service could not be connected after " +
@@ -231,21 +236,10 @@ public class SemsOmapiApduChannel implements ISemsApduChannel {
 
   class BindToSEService extends Thread {
     public void run() {
-      int max_retry = 0;
-
-      do {
-        seService = new SEService(sContext, mExecutor, mListener);
-        if(seService == null) {
-          try {
-            new Thread().sleep(SERVICE_CONNECTION_TIME_OUT/6);
-            Log.d(TAG, "Bind to SE service fails" + max_retry);
-          } catch (Exception e) {
-            Log.d(TAG, "BindToSEService Thread interruption exception received");
-          }
-        }
-      } while (seService == null && (max_retry++ < 3));
-      if(seService != null)
-        Log.d(TAG, "Bind to SE service Success");
+      connectionTimer = new Timer();
+      connectionTimer.schedule(mTimerTask, SERVICE_CONNECTION_TIME_OUT);
+      seService = new SEService(sContext, mExecutor, mListener);
+      Log.d(TAG, "Bind to SE service");
     }
   }
 }

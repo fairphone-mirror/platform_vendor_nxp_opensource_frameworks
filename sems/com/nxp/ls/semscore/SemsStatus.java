@@ -1,5 +1,5 @@
 /*
- * Copyright 2019 NXP
+ * Copyright 2020 NXP
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -14,9 +14,10 @@
  * limitations under the License.
  */
 
-package com.nxp.sems;
+package com.nxp.ls;
 
-public class SemsGetLastExecStatus {
-    public String outScriptSignature;
-    public int status;
+public enum SemsStatus {
+  SEMS_STATUS_SUCCESS,
+  SEMS_STATUS_FAILED,
+  SEMS_STATUS_UNKNOWN
 }

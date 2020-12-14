@@ -1,11 +1,13 @@
+
+
 //#######################################
-// com.nxp.nfc.nq - library
+// com.nxp.nfc - library
 //#######################################
 java_library {
-    name: "com.nxp.nfc.nq",
+
+    name: "com.nxp.nfc",
     installable: true,
-    required: ["com.nxp.nfc.nq.xml"],
-    system_ext_specific: true,
+    required: ["com.nxp.nfc.xml"],
 
     srcs: [
         "com/**/I*.aidl",
@@ -16,9 +18,8 @@ java_library {
 
 // ====  permissions ========================
 prebuilt_etc {
-    name: "com.nxp.nfc.nq.xml",
-    src: "com.nxp.nfc.nq.xml",
-    system_ext_specific: true,
+    name: "com.nxp.nfc.xml",
+    src: "com.nxp.nfc.xml",
     // Install to /system/etc/permissions
     sub_dir: "permissions",
 }

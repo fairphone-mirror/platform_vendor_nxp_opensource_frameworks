@@ -1,21 +1,20 @@
 /*
-* Copyright (c) 2015-2016, The Linux Foundation. All rights reserved.
-* Not a Contribution.
-*
-* Copyright (C) 2015-2019 NXP Semiconductors
-*
-* Licensed under the Apache License, Version 2.0 (the "License");
-* you may not use this file except in compliance with the License.
-* You may obtain a copy of the License at
-*
-*      http://www.apache.org/licenses/LICENSE-2.0
-*
-* Unless required by applicable law or agreed to in writing, software
-* distributed under the License is distributed on an "AS IS" BASIS,
-* WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
-* See the License for the specific language governing permissions and
-* limitations under the License.
-*/
+ /* MODIFIED-BEGIN by zhangjie, 2020-12-14, BUG-10277814*/
+ * Copyright 2015-2020 NXP
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *      http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+ /* MODIFIED-END by zhangjie,BUG-10277814*/
 
 package android.nfc.cardemulation;
 
@@ -56,8 +55,11 @@ import android.graphics.BitmapFactory;
 /**
  * @hide
  */
-public class NfcApduServiceInfo extends ApduServiceInfo implements Parcelable {
-    static final String TAG = "NfcApduServiceInfo";
+/* MODIFIED-BEGIN by zhangjie, 2020-12-14,BUG-10277814*/
+public final class NfcApduServiceInfo
+    extends ApduServiceInfo implements Parcelable {
+  static final String TAG = "NfcApduServiceInfo";
+  /* MODIFIED-END by zhangjie,BUG-10277814*/
 
   // name of secure element
   static final String SECURE_ELEMENT_ESE = "eSE";
@@ -110,6 +112,10 @@ public class NfcApduServiceInfo extends ApduServiceInfo implements Parcelable {
    */
   int mServiceState;
 
+  /* MODIFIED-BEGIN by zhangjie, 2020-12-14,BUG-10277814*/
+  /*Holds value of statically defined (in application xml) secureElementName of offHostService*/
+  static String mNfcStaticOffHostName;
+  /* MODIFIED-END by zhangjie,BUG-10277814*/
   /**
    * nxp se extension
    */
@@ -166,6 +172,21 @@ public class NfcApduServiceInfo extends ApduServiceInfo implements Parcelable {
           throw new XmlPullParserException(
               "No " + OffHostApduService.SERVICE_META_DATA + " meta-data");
         }
+        /* MODIFIED-BEGIN by zhangjie, 2020-12-14,BUG-10277814*/
+        AttributeSet attrs = Xml.asAttributeSet(parser);
+        Resources res = pm.getResourcesForApplication(si.applicationInfo);
+        TypedArray sa =
+            res.obtainAttributes(attrs, com.android.internal.R.styleable.OffHostApduService);
+        mNfcStaticOffHostName =
+            sa.getString(com.android.internal.R.styleable.OffHostApduService_secureElementName);
+        if (mNfcStaticOffHostName != null) {
+          if (mNfcStaticOffHostName.equals("eSE")) {
+            mNfcStaticOffHostName = "eSE1";
+          } else if (mNfcStaticOffHostName.equals("SIM")) {
+            mNfcStaticOffHostName = "SIM1";
+          }
+        }
+        /* MODIFIED-END by zhangjie,BUG-10277814*/
 
         /* load se extension xml */
         extParser = si.loadXmlMetaData(pm, NXP_NFC_EXT_META_DATA);
@@ -372,7 +393,7 @@ public class NfcApduServiceInfo extends ApduServiceInfo implements Parcelable {
         nfcAidGroups2AidGroups(this.getStaticNfcAidGroups()),
         nfcAidGroups2AidGroups(this.getDynamicNfcAidGroups()),
         this.requiresUnlock(), this.getBannerId(), this.getUid(),
-        this.getSettingsActivityName(), null, null);
+        this.getSettingsActivityName(), this.getOffHostSecureElement(), mNfcStaticOffHostName); // MODIFIED by zhangjie, 2020-12-14,BUG-10277814
   }
 
   /**
@@ -827,4 +848,4 @@ public class NfcApduServiceInfo extends ApduServiceInfo implements Parcelable {
           }
         };
   }
-}
+} // MODIFIED by zhangjie, 2020-12-14,BUG-10277814

@@ -1,5 +1,5 @@
 /*
- * Copyright 2019-2020 NXP
+ * Copyright 2020 NXP
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -14,7 +14,7 @@
  * limitations under the License.
  */
 
-package com.nxp.sems;
+package com.nxp.ls;
 
 import java.io.IOException;
 import java.nio.charset.Charset;
@@ -29,12 +29,11 @@ import java.util.Vector;
 import android.content.pm.PackageInfo;
 import android.content.pm.PackageManager;
 import android.util.Log;
-import com.nxp.sems.SemsTLV;
-import com.nxp.sems.SemsUtil;
-import com.nxp.sems.channel.ISemsApduChannel;
-import com.nxp.sems.ISemsCallback;
-import com.nxp.sems.SemsStatus;
-import com.nxp.sems.SemsGetLastExecStatus;
+import com.nxp.ls.SemsTLV;
+import com.nxp.ls.SemsUtil;
+import com.nxp.ls.channel.ISemsApduChannel;
+import com.nxp.ls.ISemsCallback;
+import com.nxp.ls.SemsStatus;
 import android.content.Context;
 
 public class SemsExecutor {
@@ -77,9 +76,9 @@ public class SemsExecutor {
    * AID of the SEMS Application Instance.
    */
   private static final byte[] SEMS_APP_AID =
-      SemsUtil.parseHexString("A00000015153454D5300000001");
+      SemsUtil.parseHexString("A000000396544300000001000B00");
   private static final byte[] SEMS_UPD_APP_AID =
-      SemsUtil.parseHexString("A00000015153454D53FFFFFF01");
+      SemsUtil.parseHexString("A000000396414C41014C445201");
 
   private static final byte[] sw9000 = {(byte)0x90, (byte)0x00};
   private static final byte[] sw6F00 = {(byte)0x6F, (byte)0x00};
@@ -603,8 +602,6 @@ public class SemsExecutor {
           case SEMS_STATE_SELECT: {
             status = SelectSems();
             if (status != SemsStatus.SEMS_STATUS_SUCCESS) {
-              closeLogicalChannel(channelNumber);
-              updateSemsStatus(sw6987);
               return Arrays.copyOfRange(rapduSelect, rapduSelect.length - 2,
                                         rapduSelect.length);
             }
@@ -617,7 +614,7 @@ public class SemsExecutor {
             rapdu = sendSHA1OfCallerPackage(channelNumber,
                                             callerPackageName.getBytes());
             if (rapdu == null) {
-              Log.e(TAG, "sendSHA1OfCallerPackage received incorrect rapdu");
+              Log.e(TAG, "rapdu failed");
               closeLogicalChannel(channelNumber);
               updateSemsStatus(rapdu);
               return sw6987;
@@ -717,10 +714,8 @@ public class SemsExecutor {
 
           rapdu = sendProcessScript(channelNumber, secCmd);
           if (rapdu == null) {
-            Log.e(TAG, "sendProcessScript received incorrect rapdu");
-            putIntoLog(sw6987, ErrorResponse);
-            rapdu = sw6987;
-            break;
+            Log.e(TAG, "rapdu failed");
+            return stat;
           }
           sw = SemsUtil.getSW(rapdu);
           if (sw == (short)0x6310) {
@@ -812,12 +807,7 @@ public class SemsExecutor {
 
         /* Re-select the LS Application. (FIXME: may be removed because
          * there may be an issue in the LS Applet)*/
-        rapdu = selectApplication(channelNumber, AID_MEM);
-        if(rapdu == null) {
-          putIntoLog(sw6987, ErrorResponse);
-          rapdu = sw6987;
-          break;
-        }
+        selectApplication(channelNumber, AID_MEM);
         mState = SEMS_STATE_STORE_DATA;
         break;
       }
@@ -929,7 +919,7 @@ public class SemsExecutor {
     if (stat == SemsStatus.SEMS_STATUS_SUCCESS && APCert != null) {
       rapdu = sendAPCertificate(channelNumber, APCert);
       if (rapdu == null) {
-        Log.e(TAG, "sendAPCertificate received incorrect rapdu");
+        Log.e(TAG, "rapdu failed");
         closeLogicalChannel(channelNumber);
         updateSemsStatus(rapdu);
         return stat;
@@ -969,31 +959,20 @@ public class SemsExecutor {
     SemsStatus stat = SemsStatus.SEMS_STATUS_FAILED;
     Log.d(TAG, "Select SEMS Application");
     rapduSelect = selectApplication(channelNumber, AID_MEM);
-    if (rapduSelect == null) {
-      Log.e(TAG, "SEMS-select failed");
-      return stat;
-    }
     if (SemsUtil.getSW(rapduSelect) != (short)0x9000) {
       if ((SemsUtil.getSW(rapduSelect) == (short)0x6999) ||
           (SemsUtil.getSW(rapduSelect) == (short)0x6A82)) {
         rapduSelect = selectApplication(channelNumber, SEMS_APP_AID);
-        if (rapduSelect == null) {
-          Log.e(TAG, "SEMS-select failed");
-          return stat;
-        }
         if ((SemsUtil.getSW(rapduSelect) == (short)0x6999) ||
             (SemsUtil.getSW(rapduSelect) == (short)0x6A82)) {
           rapduSelect = selectApplication(channelNumber, SEMS_UPD_APP_AID);
-          if (rapduSelect == null) {
-            Log.e(TAG, "SEMS-select failed");
-            return stat;
-          }
           if (SemsUtil.getSW(rapduSelect) == (short)0x9000) {
             AID_MEM = SEMS_UPD_APP_AID;
             stat = SemsStatus.SEMS_STATUS_SUCCESS;
           } else {
             Log.e(TAG, "SEMS/SEMS-updater not found");
-            return stat;
+            closeLogicalChannel(channelNumber);
+            updateSemsStatus(rapduSelect);
           }
         } else {
           if (SemsUtil.getSW(rapduSelect) == (short)0x9000) {
@@ -1001,12 +980,14 @@ public class SemsExecutor {
             stat = SemsStatus.SEMS_STATUS_SUCCESS;
           } else {
             Log.e(TAG, "SEMS/SEMS-updater not found");
-            return stat;
+            closeLogicalChannel(channelNumber);
+            updateSemsStatus(rapduSelect);
           }
         }
       } else {
         Log.e(TAG, "SEMS/SEMS-updater select failed");
-        return stat;
+        closeLogicalChannel(channelNumber);
+        updateSemsStatus(rapduSelect);
       }
     } else {
       stat = SemsStatus.SEMS_STATUS_SUCCESS;
@@ -1058,10 +1039,7 @@ public class SemsExecutor {
     authFrame = SemsTLV.parse(authFrame.getValue()).get(0);
     rapdu = sendAuthenticationFrame(channelNumber, authFrame.getValue());
     if (rapdu == null) {
-      Log.e(TAG, "sendAuthenticationFrame received incorrect rapdu");
-      closeLogicalChannel(channelNumber);
-      putIntoLog(sw6987, ErrorResponse);
-      updateSemsStatus(sw6987);
+      Log.e(TAG, "rapdu failed");
       return stat;
     }
     putIntoLog(rapdu, SemsAuthResponse);
@@ -1143,80 +1121,7 @@ public class SemsExecutor {
         }
       }
     }
-    if (this.mSemsCallback != null) {
+    if (this.mSemsCallback != null)
       this.mSemsCallback.onSemsComplete(updateStatus);
-      this.mSemsCallback.onSemsComplete(updateStatus, sRespOutlog);
-    }
-  }
-  /**
-   * Retrieve the last SEMS execution status by sending GET DATA command
-   * to SEMS applet
-   * <br/>
-   * @return {@code SemsGetLastExecStatus object}
-   *      outScriptSignature : SEMS lib will provide the Authentication frame
-   *             signature of the last executed script. Application can use this
-   *             info to match with local SEMS script, useful in multiple application
-   *             context.
-   *      status:
-   *      0x00 - Success, The input script has been completely executed
-   *      0x01 - Failed, The input script execution was interrupted
-   *             because of teardown
-   */
-  SemsGetLastExecStatus getLastSemsExecuteStatus() throws Exception {
-    final byte GET_SEMS_STATUS = 0x46;
-    final byte GET_AUTH_SIGNATURE = 0x47;
-    byte channelNumber = 0;
-    List<SemsTLV> tlvs;
-    SemsTLV tlvSC46 , tlvSC47;
-    byte[] rapdu;
-
-    SemsGetLastExecStatus lastSemsExec = new SemsGetLastExecStatus();
-    lastSemsExec.status = SemsAgent.SEMS_STATUS_FAILED;
-    lastSemsExec.outScriptSignature = null;
-
-    /* Frame packet to get status and authentication */
-    byte[] getDataFrame = {(byte)0x80, (byte)0xCA, (byte)0x00, (byte)0x00, (byte)0x00};
-
-    try {
-        if (SelectSems() != SemsStatus.SEMS_STATUS_SUCCESS) {
-          return lastSemsExec;
-        }
-
-        /******** Processing Authentication command ***********/
-        getDataFrame[3] = GET_AUTH_SIGNATURE;
-        rapdu = sChannel.transmit(getDataFrame);
-        if((rapdu.length != 0) && SemsUtil.getSW(rapdu) == (short)0x9000) {
-          tlvs = SemsTLV.parse(rapdu);
-          if(tlvs.size() != 0) {
-            tlvSC47 = SemsTLV.find(tlvs, GET_AUTH_SIGNATURE);
-            if(tlvSC47 != null)
-              lastSemsExec.outScriptSignature = Arrays.toString(tlvSC47.getValue());
-          }
-        }
-
-        /******** Processing Status command ***********/
-        getDataFrame[3] = GET_SEMS_STATUS;
-        rapdu = sChannel.transmit(getDataFrame);
-        if((rapdu.length != 0) && SemsUtil.getSW(rapdu) == (short)0x9000) {
-          tlvs = SemsTLV.parse(rapdu);
-          if(tlvs.size() != 0) {
-            int statusByte = 0;
-            tlvSC46 = SemsTLV.find(tlvs, GET_SEMS_STATUS);
-            if((tlvSC46 != null) && (tlvSC46.getValue()[statusByte] == SemsAgent.SEMS_STATUS_SUCCESS)) {
-              lastSemsExec.status = SemsAgent.SEMS_STATUS_SUCCESS;
-            }
-          }
-        }
-
-        Log.d(TAG, "******* Sems authentication signature : " + lastSemsExec.outScriptSignature);
-        Log.d(TAG, "******* Sems status : " + lastSemsExec.status);
-
-        /*Close the logical chanel*/
-        closeLogicalChannel(channelNumber);
-    } catch (IOException e) {
-      closeLogicalChannel(channelNumber);
-      e.printStackTrace();
-    }
-    return lastSemsExec;
   }
 }

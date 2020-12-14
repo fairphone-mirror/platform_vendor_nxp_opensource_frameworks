@@ -17,6 +17,6 @@
 
 <!-- Assist library for NXP SEMS extensions. -->
 <permissions>
-    <library name="com.nxp.sems"
-        file="/vendor/framework/com.nxp.sems.jar" />
+    <library name="com.nxp.ls"
+        file="/vendor/framework/com.nxp.ls.jar" />
 </permissions>
